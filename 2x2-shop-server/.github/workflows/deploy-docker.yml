@@ -1,0 +1,107 @@
+name: Deploy Docker stack to VPS
+
+# Триггеры:
+#   * push в main → автодеплой
+#   * workflow_dispatch → ручной запуск
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Один деплой одновременно (cancel-in-progress: false — не убиваем
+# уже запущенный деплой, ставим следующий в очередь).
+concurrency:
+  group: deploy-docker-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: SSH → git pull → docker compose up
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.PROD_URL || 'https://erfgv.website' }}
+    steps:
+      - name: Checkout (для контекста — не используется на VPS)
+        uses: actions/checkout@v4
+
+      - name: Deploy on VPS
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          script_stop: true
+          # 30 минут на сборку — Next.js build на 2 vCPU занимает ~3-5 мин,
+          # docker build app — ~5-8 мин, плюс прогрев healthcheck.
+          command_timeout: 30m
+          script: |
+            set -euo pipefail
+            DEPLOY_DIR="${DEPLOY_DIR:-/home/deploy/2x2-shop}"
+            REPO_URL="${REPO_URL:-https://github.com/TarrySeeker/2x2-My.git}"
+            cd "$DEPLOY_DIR"
+
+            echo "==> Ensuring git repository is initialised"
+            if [ ! -d .git ]; then
+              echo "  No .git found — bootstrapping in place from $REPO_URL"
+              git init -q
+              git remote add origin "$REPO_URL" 2>/dev/null || git remote set-url origin "$REPO_URL"
+              git fetch --depth=1 origin main
+              # Перезаписываем рабочее дерево содержимым main, не теряя .env / state / logs
+              # благодаря .gitignore (они не отслеживаются).
+              git reset --hard origin/main
+            fi
+
+            echo "==> Pulling latest code"
+            git fetch origin main
+            git reset --hard origin/main
+
+            echo "==> Applying any new migrations (idempotent)"
+            # Если контейнер app ещё не запущен — пропускаем (миграции
+            # применятся через initdb при первом старте postgres).
+            if docker compose ps -q app | grep -q .; then
+              docker compose exec -T app sh /app/scripts/apply-migrations.sh || true
+            fi
+
+            echo "==> Rebuilding & restarting app + caddy"
+            # postgres и minio не пересобираем — стабильные образы.
+            docker compose up -d --build app caddy
+            # Гарантируем что postgres + minio тоже подняты (idempotent).
+            docker compose up -d postgres minio
+
+            echo "==> Waiting for app health"
+            for i in $(seq 1 30); do
+              if docker compose exec -T app wget -qO- http://127.0.0.1:3000/api/health \
+                  | grep -q '"status":"healthy"'; then
+                echo "App healthy."
+                break
+              fi
+              echo "  ... still starting ($i/30)"
+              sleep 5
+            done
+
+            echo "==> Final public health check (через Caddy + HTTPS)"
+            # PUBLIC_HEALTH_URL должен быть задан в .env на VPS
+            # (или подставится дефолт https://${DOMAIN}/api/health).
+            PUBLIC_URL="${PUBLIC_HEALTH_URL:-https://$(grep ^DOMAIN= "$DEPLOY_DIR/.env" | cut -d= -f2)/api/health}"
+            curl -fsSL --max-time 15 "$PUBLIC_URL" \
+              | grep -q '"status":"healthy"' \
+              || (echo "Public health check FAILED at $PUBLIC_URL"; exit 1)
+
+            echo "==> Deploy complete."
+
+      - name: Notify Telegram on success
+        if: success() && vars.NOTIFY_TELEGRAM == 'true'
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id=${{ secrets.TELEGRAM_CHAT_ID }} \
+            -d text="2x2-shop deployed: ${{ github.sha }} by ${{ github.actor }}"
+
+      - name: Notify Telegram on failure
+        if: failure() && vars.NOTIFY_TELEGRAM == 'true'
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id=${{ secrets.TELEGRAM_CHAT_ID }} \
+            -d text="2x2-shop deploy FAILED: ${{ github.sha }} run=${{ github.run_id }}"

@@ -1,0 +1,38 @@
+# ───────── Секреты проекта (НЕ коммитим) ─────────
+.env
+.env.*
+!.env.example
+!.env.local.example
+.secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*
+secrets*
+
+# ───────── Зависимости и сборки ─────────
+node_modules/
+.next/
+dist/
+build/
+out/
+.turbo/
+.cache/
+
+# ───────── Python ─────────
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+*.egg-info/
+
+# ───────── ОС / редакторы ─────────
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
+*.swp

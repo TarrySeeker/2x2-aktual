@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-brand-orange: #FF6B00;
+  --color-brand-orange-hover: #EA580C;
+  --color-brand-orange-soft: #FFE8D6;
+  --color-brand-dark: #1A1A1A;
+  --color-brand-gray: #F5F5F5;
+
+  /* Поверхности e-commerce (Этап 2+): фоны секций, карточек, чекаута */
+  --color-surface-cream: #FFF9F5;
+  --color-surface-cream-deep: #FFF5EF;
+  --color-surface-paper: #FAFAFA;
+
+  /* Семантические цвета — для e-commerce состояний (успех/ошибка/варнинг) */
+  --color-foreground: #1A1A1A;
+  --color-foreground-muted: #525252;
+  --color-foreground-subtle: #737373;
+  --color-border: #E5E5E5;
+  --color-border-strong: #D4D4D4;
+  --color-muted: #F5F5F5;
+  --color-success: #16A34A;
+  --color-warning: #F59E0B;
+  --color-danger: #DC2626;
+  --color-info: #2563EB;
+
+  --font-sans: "Manrope", sans-serif;
+
+  --container-padding-default: 1rem;
+  --container-padding-sm: 2rem;
+  --container-padding-lg: 4rem;
+  --container-padding-xl: 5rem;
+
+  /* Радиусы e-commerce (Yna использует rounded-lg / 2xl / full) */
+  --radius-input: 0.5rem;
+  --radius-button: 0.75rem;
+  --radius-card: 1.25rem;
+  --radius-pill: 9999px;
+
+  /* Тени e-commerce: фирменное «оранжевое свечение» под CTA */
+  --shadow-glow-brand: 0 20px 40px -10px rgba(255, 107, 0, 0.25);
+  --shadow-lift: 0 18px 40px -16px rgba(26, 26, 26, 0.18);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-brand-dark);
+    background-color: #fff;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-weight: 700;
+    line-height: 1.15;
+  }
+}
+
+@layer components {
+  .section-padding {
+    @apply py-16 md:py-24;
+  }
+
+  .section-title {
+    @apply mb-4 text-2xl font-bold text-brand-dark sm:text-3xl md:text-4xl;
+  }
+
+  .section-subtitle {
+    @apply mb-12 max-w-2xl text-base text-gray-500 sm:text-lg;
+  }
+
+  .btn-primary {
+    @apply bg-brand-orange text-white px-6 py-3 rounded-lg font-semibold
+           hover:bg-orange-600 transition-colors duration-300 inline-block;
+  }
+
+  .btn-outline {
+    @apply border-2 border-brand-orange text-brand-orange px-6 py-3 rounded-lg font-semibold
+           hover:bg-brand-orange hover:text-white transition-colors duration-300 inline-block;
+  }
+}
+
+/* WebKit fix: tailwind v4 ставит backdrop-filter, но не всегда добавляет
+   `-webkit-backdrop-filter`. Без префикса в Safari ≤16 backdrop-blur
+   игнорируется → карточки/панели выглядят полупрозрачно-мутными
+   (regression замечена в QA-аудите 2026-04-24, P1-6). */
+@supports (-webkit-backdrop-filter: blur(0)) {
+  .backdrop-blur,
+  .backdrop-blur-sm,
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl,
+  .backdrop-blur-2xl,
+  .backdrop-blur-3xl {
+    -webkit-backdrop-filter: var(--tw-backdrop-blur, blur(8px));
+  }
+  .backdrop-blur-sm { -webkit-backdrop-filter: blur(4px); }
+  .backdrop-blur-md { -webkit-backdrop-filter: blur(12px); }
+  .backdrop-blur-lg { -webkit-backdrop-filter: blur(16px); }
+  .backdrop-blur-xl { -webkit-backdrop-filter: blur(24px); }
+  .backdrop-blur-2xl { -webkit-backdrop-filter: blur(40px); }
+  .backdrop-blur-3xl { -webkit-backdrop-filter: blur(64px); }
+  .backdrop-blur { -webkit-backdrop-filter: blur(8px); }
+}
+
+/* Единая ширина контента + отступы на телефоне и десктопе (переменные из @theme) */
+@layer utilities {
+  .container {
+    width: 100%;
+    max-width: 80rem;
+    margin-inline: auto;
+    padding-left: max(var(--container-padding-default), env(safe-area-inset-left, 0px));
+    padding-right: max(var(--container-padding-default), env(safe-area-inset-right, 0px));
+  }
+
+  @media (min-width: 640px) {
+    .container {
+      padding-left: max(var(--container-padding-sm), env(safe-area-inset-left, 0px));
+      padding-right: max(var(--container-padding-sm), env(safe-area-inset-right, 0px));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .container {
+      padding-left: max(var(--container-padding-lg), env(safe-area-inset-left, 0px));
+      padding-right: max(var(--container-padding-lg), env(safe-area-inset-right, 0px));
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .container {
+      padding-left: max(var(--container-padding-xl), env(safe-area-inset-left, 0px));
+      padding-right: max(var(--container-padding-xl), env(safe-area-inset-right, 0px));
+    }
+  }
+
+  /* Чередование колонок на десктопе; дочерние блоки остаются LTR для текста */
+  .direction-rtl {
+    direction: rtl;
+  }
+  .direction-rtl > * {
+    direction: ltr;
+  }
+}

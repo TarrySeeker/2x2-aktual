@@ -1,0 +1,20 @@
+agreement.privacy_markdown|Нажимая кнопку, я соглашаюсь с [политикой конфиденциальности](/privacy) и даю согласие на обработку персональных данных.
+button.add|Добавить
+button.back_home|На главную
+button.call_us|Позвонить
+button.cancel|Отменить
+button.change_photo|Изменить фото
+button.delete|Удалить
+button.edit|Редактировать
+button.get_quote|Получить расчёт
+button.go_to_catalog|В каталог
+button.more_details|Подробнее
+button.order|Заказать
+button.publish|Опубликовать
+button.retry|Попробовать ещё раз
+button.save|Сохранить
+button.saving|Сохраняем…
+button.send|Отправить
+button.sending|Отправляем…
+button.sent|Отправлено
+button.unpublish|Снять с публикации

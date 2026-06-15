@@ -1,0 +1,115 @@
+# =============================================================
+# 2x2-shop — Caddy reverse proxy
+# =============================================================
+# Документация: https://caddyserver.com/docs/caddyfile
+#
+# Что делает:
+#   * HTTPS на {$DOMAIN} с авто-сертификатом Let's Encrypt
+#     (обновляется автоматически за 30 дней до истечения).
+#   * Редирект HTTP → HTTPS (по умолчанию для всех Caddy-сайтов).
+#   * Compression: gzip + zstd.
+#   * Кэш статики Next.js (.next/static — immutable).
+#   * Security headers (HSTS, X-Frame-Options, …).
+#   * Логи access.log в /var/log/caddy с ротацией.
+#   * Лимит размера запроса 20 MB (для admin uploads).
+#
+# Локальный dev (DOMAIN=localhost):
+#   Caddy выпустит self-signed серт через локальный CA.
+#   В браузере придётся принять предупреждение.
+# =============================================================
+
+{
+    # Email для уведомлений Let's Encrypt об истечении сертов.
+    email {$ACME_EMAIL}
+    # Отключаем admin API (по умолчанию слушает 2019) — не нужен снаружи.
+    admin off
+}
+
+{$DOMAIN:localhost} {
+    # ---- Compression (zstd для современных, br=Brotli, gzip для остальных) ----
+    # ВНИМАНИЕ: br требует кастомный билд Caddy с ubicloud/caddy-brotli
+    # (см. infra/caddy/Dockerfile). На стандартном `caddy:2` директива
+    # упадёт. Этот Caddyfile в текущем docker-compose.yml НЕ используется —
+    # реально подключается infra/caddy/Caddyfile. Здесь оставлено для
+    # справки и для случаев standalone-запуска.
+    encode zstd br gzip
+
+    # ---- Security headers (применяются ко всем ответам) ----
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options    "nosniff"
+        X-Frame-Options           "SAMEORIGIN"
+        Referrer-Policy           "strict-origin-when-cross-origin"
+        Permissions-Policy        "camera=(), microphone=(), geolocation=()"
+        # Content-Security-Policy (минимально-безопасный baseline).
+        # 'unsafe-inline' для script-src — компромисс из-за inline JSON-LD
+        # и Next.js inline-runtime. Ужесточение до nonce-based — задача P2.
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://mc.yandex.ru https://www.googletagmanager.com https://api-maps.yandex.ru; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://mc.yandex.ru https://www.google-analytics.com https://api.cdek.ru https://api.edu.cdek.ru https://api-maps.yandex.ru; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+        Cross-Origin-Opener-Policy "same-origin"
+        Cross-Origin-Resource-Policy "same-site"
+        X-Permitted-Cross-Domain-Policies "none"
+        # Скрываем технические заголовки.
+        -Server
+        -X-Powered-By
+    }
+
+    # ---- Long-cache headers для immutable статики ----
+    # ВАЖНО: в named matcher несколько `path` директив работают как
+    # replace, а не append. Объединяем все пути в одну строку (OR-семантика).
+    @static {
+        path /_next/static/* /favicon.ico /robots.txt /sitemap.xml /manifest.json *.woff2 *.woff
+    }
+    header @static Cache-Control "public, max-age=31536000, immutable"
+
+    # ---- Лимит тела запроса (admin загружает фото товаров до 20 MB) ----
+    request_body {
+        max_size 20MB
+    }
+
+    # ---- Маршрутизация ----
+    # ВАЖНО: используем `handle` блоки, чтобы порядок был детерминирован
+    # (Caddy сортирует одинаковые директивы по специфичности path-matcher,
+    # но смешивание `handle` + голый `reverse_proxy` приводит к коллизии).
+
+    # /2x2-media/* → MinIO (path-style, бакет = 2x2-media).
+    # MinIO ждёт полный путь GET /2x2-media/<key>, поэтому `handle`,
+    # а не `handle_path` (который бы срезал префикс).
+    handle /2x2-media/* {
+        reverse_proxy minio:9000
+    }
+
+    # Всё остальное → Next.js. Caddy сам корректно проставляет
+    # X-Forwarded-For (с цепочкой IP при наличии CDN перед собой)
+    # и X-Forwarded-Proto. Кастомизируем только X-Real-IP.
+    handle {
+        reverse_proxy app:3000 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    # ---- Логи доступа ----
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size 100mb
+            roll_keep 5
+            roll_keep_for 720h
+        }
+        format json
+    }
+}
+
+# -----------------------------------------------------------------
+# (опционально) MinIO console на subdomain.
+# Для production РЕКОМЕНДУЕТСЯ оставить закомментированным —
+# доступ к админке MinIO только через SSH-туннель:
+#   ssh -L 9001:localhost:9001 deploy@vps
+#   open http://localhost:9001
+# Если всё-таки нужен публичный доступ — раскомментируй блок ниже
+# и обязательно добавь basicauth (см. caddy hash-password).
+# -----------------------------------------------------------------
+# minio.{$DOMAIN:localhost} {
+#     reverse_proxy minio:9001
+#     basicauth {
+#         admin {$MINIO_BASIC_AUTH_HASH}
+#     }
+# }

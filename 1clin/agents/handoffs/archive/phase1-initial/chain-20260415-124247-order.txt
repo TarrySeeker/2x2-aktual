@@ -1,0 +1,4 @@
+designer
+frontend-developer
+tester
+code-reviewer
